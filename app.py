@@ -6,10 +6,9 @@ def extrair_dados_xml(file):
     try:
         tree = ET.parse(file)
         root = tree.getroot()
-        
         dados_lista = []
         
-        # O XML possui a raiz <Extracao> e múltiplos blocos <Licenciamento>
+        # Mapeia as tags conforme a imagem enviada
         for licenca in root.findall('.//Licenciamento'):
             registro = {
                 "CNPJ": licenca.findtext('Cnpj'),
@@ -29,9 +28,10 @@ def extrair_dados_xml(file):
 # Configuração da Página
 st.set_page_config(page_title="Análise de Licenciamento", layout="wide")
 st.title("📋 Consolidador de Licenciamento")
-st.markdown("Suba seus arquivos XML para agrupar os dados por CNPJ automaticamente.")
 
-# Upload de arquivos
+# Sidebar para Filtros
+st.sidebar.header("Filtros")
+
 files = st.file_uploader("Arraste os arquivos XML aqui", type=["xml"], accept_multiple_files=True)
 
 if files:
@@ -41,26 +41,39 @@ if files:
         todos_registros.extend(dados)
     
     if todos_registros:
+        # Cria o DataFrame inicial
         df = pd.DataFrame(todos_registros)
 
-        # Agrupamento por CNPJ
-        # Aqui listamos os protocolos e mantemos a Razão Social
+        # 1. Agrupamento por CNPJ
         df_agrupado = df.groupby('CNPJ').agg({
             'Razão Social': 'first',
-            'Protocolo': lambda x: ', '.join(x.unique()), # Junta os protocolos se houver mais de um
-            'Situação': 'last',
-            'Município': 'first'
+            'Protocolo': lambda x: ', '.join(filter(None, x.unique())), 
+            'Situação': 'last', # Mantém a situação mais recente encontrada
+            'Município': 'first',
+            'Data Solicitação': 'last'
         }).reset_index()
 
-        st.subheader("📌 Tabela de Verificação Agrupada")
-        st.dataframe(df_agrupado, use_container_width=True)
+        # 2. Configuração do Filtro de Situação na Barra Lateral
+        situacoes_disponiveis = sorted(df_agrupado['Situação'].unique().tolist())
+        filtro_situacao = st.sidebar.multiselect(
+            "Filtrar por Situação:",
+            options=situacoes_disponiveis,
+            default=situacoes_disponiveis # Por padrão, seleciona todas
+        )
 
-        # Botão para exportar
-        csv = df_agrupado.to_csv(index=False).encode('utf-8-sig')
+        # 3. Aplicar o Filtro
+        df_filtrado = df_agrupado[df_agrupado['Situação'].isin(filtro_situacao)]
+
+        # Exibição dos resultados
+        st.subheader(f"📌 Dados Agrupados ({len(df_filtrado)} registros exibidos)")
+        st.dataframe(df_filtrado, use_container_width=True)
+
+        # Botão para exportar o que está filtrado na tela
+        csv = df_filtrado.to_csv(index=False).encode('utf-8-sig')
         st.download_button(
-            label="Exportar para Excel (CSV)",
+            label="📥 Baixar Tabela Filtrada (Excel/CSV)",
             data=csv,
-            file_name="analise_consolidada.csv",
+            file_name="analise_licenciamento_filtrada.csv",
             mime="text/csv",
         )
     else:
